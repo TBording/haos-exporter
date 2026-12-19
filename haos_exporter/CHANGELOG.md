@@ -7,6 +7,28 @@ All notable changes to this app are recorded here. The format follows
 Bump `version` in `config.yaml` whenever `apparmor.txt` changes: the
 Supervisor reloads the AppArmor profile only on install or update.
 
+## [0.4.9] - 2026-12-19
+
+### Security
+
+- Go toolchain 1.27.3 → 1.27.5. Go 1.27.5 fixes six standard-library
+  advisories; govulncheck reported four as reachable from the exporter:
+  GO-2026-7049, GO-2026-7051 and GO-2026-7052 in `net/http`, and
+  GO-2026-7038 in `encoding/json`.
+- `golang.org/x/net` 0.62.0 → 0.64.0, which removes GO-2026-7051 and
+  GO-2026-7052 from the module graph. The exporter imports the module but
+  does not call the affected code.
+
+### Changed
+
+- Dependency updates, not for a security advisory:
+  `github.com/prometheus/exporter-toolkit` 0.20.0 → 0.21.0,
+  `github.com/prometheus/common` 0.73.1 → 0.74.0,
+  `golang.org/x/crypto` 0.58.0 → 0.61.0 and `golang.org/x/sys`
+  0.49.0 → 0.51.0.
+- Runtime base image `gcr.io/distroless/static-debian13:nonroot` moved to
+  digest `8ce6dd8`.
+
 ## [0.4.8] - 2026-11-07
 
 ### Changed
