@@ -6,19 +6,37 @@ import (
 	"net/http"
 	"reflect"
 	"strconv"
+	"syscall"
 	"testing"
 	"time"
 )
 
+// refusedPort returns a loopback TCP port that refuses connections for the
+// life of the test and that no other listener can be given. The socket is
+// bound but never put into the listening state: connecting to it is answered
+// with a reset, and because it does not set SO_REUSEADDR the kernel will not
+// hand the port to another bind, including the ephemeral-port bind of a later
+// httptest server. A listener that is opened on :0 and closed gives no such
+// guarantee, since the port is free again as soon as it is closed.
+func refusedPort(t *testing.T) int {
+	t.Helper()
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Close(fd) })
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
+	sa, err := syscall.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sa.(*syscall.SockaddrInet4).Port
+}
+
 func TestCoreProbe(t *testing.T) {
-	closedPort := func() int {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer l.Close()
-		return l.Addr().(*net.TCPAddr).Port
-	}()
+	closedPort := refusedPort(t)
 	status := func(code int) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
 	}
