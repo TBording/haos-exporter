@@ -195,6 +195,14 @@ func TestFailedPollKeepsItsLastSuccessTimestamp(t *testing.T) {
 		return successOf(t, collectOnce(t, e.exporter), collectorOSInfo) == 0
 	})
 
+	// A poll is seen by the Supervisor stub when its request starts; its
+	// result is stored only after the response is handled. Wait for the
+	// polls this test asserts on to have stored theirs.
+	waitFor(t, "core_info to store its five-minute poll", func() bool {
+		v, _ := value(collectOnce(t, e.exporter), "haos_exporter_collector_last_success_timestamp_seconds", map[string]string{"collector": collectorCoreInfo})
+		return v == firstPoll+300
+	})
+
 	mfs = collectOnce(t, e.exporter)
 	if _, ok := value(mfs, "haos_os_boot_slot_info", nil); ok {
 		t.Error("a failed poll must not serve the previous poll's series")

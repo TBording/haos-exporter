@@ -122,11 +122,14 @@ func (c *fakeClock) Advance(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
-// fakeTickers replaces the poll tickers: each interval gets one channel, and
-// nothing ticks unless a test sends on it.
+// fakeTickers replaces the poll tickers: each poller gets its own channel,
+// and nothing ticks unless a test sends on it. The channels are per poller so
+// that a tick reaches every poller on the interval exactly once; one channel
+// shared by the pollers on an interval would let a fast poller take a second
+// tick while another never receives one.
 type fakeTickers struct {
 	mu    sync.Mutex
-	chans map[time.Duration]chan time.Time
+	chans map[time.Duration][]chan time.Time
 	asked []time.Duration
 }
 
@@ -134,11 +137,8 @@ func (f *fakeTickers) new(d time.Duration) (<-chan time.Time, func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, d)
-	c, ok := f.chans[d]
-	if !ok {
-		c = make(chan time.Time)
-		f.chans[d] = c
-	}
+	c := make(chan time.Time)
+	f.chans[d] = append(f.chans[d], c)
 	return c, func() {}
 }
 
@@ -147,12 +147,12 @@ func (f *fakeTickers) new(d time.Duration) (<-chan time.Time, func()) {
 func (f *fakeTickers) tick(t *testing.T, d time.Duration, pollers int) {
 	t.Helper()
 	f.mu.Lock()
-	c, ok := f.chans[d]
+	cs := append([]chan time.Time(nil), f.chans[d]...)
 	f.mu.Unlock()
-	if !ok {
-		t.Fatalf("no poller on interval %v", d)
+	if len(cs) != pollers {
+		t.Fatalf("%d pollers on %v, want %d", len(cs), d, pollers)
 	}
-	for range pollers {
+	for _, c := range cs {
 		select {
 		case c <- time.Time{}:
 		case <-time.After(5 * time.Second):
@@ -166,7 +166,7 @@ func newEnv(t *testing.T, o envOpts) *env {
 	e := &env{
 		sup: &recorder{}, core: &recorder{}, logs: &bytes.Buffer{},
 		clock: &fakeClock{t: time.Unix(1790000000, 0)},
-		ticks: &fakeTickers{chans: map[time.Duration]chan time.Time{}},
+		ticks: &fakeTickers{chans: map[time.Duration][]chan time.Time{}},
 	}
 
 	coreHandler := o.core
